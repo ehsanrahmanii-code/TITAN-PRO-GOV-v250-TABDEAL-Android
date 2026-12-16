@@ -24,22 +24,19 @@ jobs:
           DEST="app/src/main/python"
           mkdir -p "$DEST"
 
-          if [ -f "$DEST/app/web/app.py" ] && [ -f "$DEST/app/web/static/css/titan.css" ] && [ -f "$DEST/android_main.py" ]; then
-            echo "Source already present in repo — skipping ZIP unpack"
-          else
-            ZIP=""
-            for c in Titan.zip TITAN.zip TITAN_PRO_GOV_v2_5_0_TABDEAL_LIVE.zip TITAN_PRO_GOV*.zip TITAN_PRO*.zip titan*.zip; do
-              if [ -f "$c" ] && [ "$(wc -c < "$c")" -gt 50000 ]; then ZIP="$c"; break; fi
+          ZIP=""
+          for c in Titan.zip TITAN.zip TITAN_PRO_GOV_v2_5_0_TABDEAL_LIVE.zip TITAN_PRO_GOV*.zip TITAN_PRO*.zip titan*.zip; do
+            if [ -f "$c" ] && [ "$(wc -c < "$c")" -gt 50000 ]; then ZIP="$c"; break; fi
+          done
+          if [ -z "$ZIP" ]; then
+            for c in *.zip; do
+              [ -f "$c" ] || continue
+              if [ "$(wc -c < "$c")" -gt 50000 ]; then ZIP="$c"; break; fi
             done
-            if [ -z "$ZIP" ]; then
-              for c in *.zip; do
-                [ -f "$c" ] || continue
-                if [ "$(wc -c < "$c")" -gt 50000 ]; then ZIP="$c"; break; fi
-              done
-            fi
-            test -n "$ZIP" || { echo "No source and no ZIP found"; ls -la *.zip 2>/dev/null || true; exit 1; }
-            echo "Using ZIP: $ZIP ($(wc -c < "$ZIP") bytes)"
+          fi
 
+          if [ -n "$ZIP" ]; then
+            echo "Using ZIP: $ZIP ($(wc -c < "$ZIP") bytes)"
             rm -rf /tmp/titan_src
             mkdir -p /tmp/titan_src
             unzip -oq "$ZIP" -d /tmp/titan_src
@@ -62,7 +59,7 @@ jobs:
               cp -f "$DEST/android_main.py" /tmp/android_main.py.bak
             fi
 
-            rm -rf "$DEST/app" "$DEST/secret" "$DEST/run.py" "$DEST/requirements.txt" "$DEST/YYY" "$DEST/XXX" "$DEST/ZZZ" || true
+            rm -rf "$DEST/app" "$DEST/secret" "$DEST/run.py" "$DEST/requirements.txt" "$DEST/YYY" "$DEST/XXX" "$DEST/ZZZ" "$DEST/TTT" || true
             cp -a "$ROOT/app" "$DEST/"
             [ -d "$ROOT/secret" ] && cp -a "$ROOT/secret" "$DEST/" || mkdir -p "$DEST/secret"
             [ -f "$ROOT/run.py" ] && cp -f "$ROOT/run.py" "$DEST/"
@@ -71,29 +68,65 @@ jobs:
             if [ -f /tmp/android_main.py.bak ]; then
               cp -f /tmp/android_main.py.bak "$DEST/android_main.py"
             fi
+          else
+            echo "No ZIP — expecting source already under $DEST"
           fi
 
           python3 << 'PY'
           from pathlib import Path
+          import re, ast
+
           cfg = Path("app/src/main/python/app/config.py")
           if cfg.is_file():
               t = cfg.read_text(encoding="utf-8", errors="replace")
+              # Only replace the TOP-LEVEL assignment DATA_DIR = ...
+              # Do NOT touch indented lines like DATA_DIR.mkdir(...)
               lines = t.splitlines(keepends=True)
               out = []
-              if "import os" not in t:
-                  out.append("import os\n")
-              if "from pathlib import Path" not in t and "import pathlib" not in t:
-                  out.append("from pathlib import Path\n")
+              replaced = False
               for line in lines:
-                  s = line.strip()
-                  if s.startswith("DATA_DIR") and "environ" not in line and "getenv" not in line:
-                      out.append('DATA_DIR = Path(os.environ.get("TITAN_DATA") or "ZZZ")\n')
+                  # top-level only: no leading whitespace
+                  if (not replaced) and re.match(r'^DATA_DIR\s*=', line) and "environ" not in line and "getenv" not in line:
+                      out.append('DATA_DIR = Path(os.environ.get("TITAN_DATA") or "/storage/emulated/0/TTT")\n')
+                      replaced = True
                   elif 'HOST = "0.0.0.0"' in line or "HOST = '0.0.0.0'" in line:
                       out.append('HOST = "127.0.0.1"\n')
                   else:
                       out.append(line)
-              cfg.write_text("".join(out), encoding="utf-8")
-              print("patched config.py")
+              text = "".join(out)
+              if "import os" not in text:
+                  text = "import os\n" + text
+              if "from pathlib import Path" not in text and "import pathlib" not in text:
+                  text = "from pathlib import Path\n" + text
+              # Soft-fail mkdir on Android without All-files permission
+              text = text.replace(
+                  "DATA_DIR.mkdir(parents=True, exist_ok=True)",
+                  "try:\n    DATA_DIR.mkdir(parents=True, exist_ok=True)\nexcept OSError:\n    pass",
+              )
+              text = text.replace(
+                  "SECRET_DIR.mkdir(parents=True, exist_ok=True)",
+                  "try:\n    SECRET_DIR.mkdir(parents=True, exist_ok=True)\nexcept OSError:\n    pass",
+              )
+              cfg.write_text(text, encoding="utf-8")
+              try:
+                  ast.parse(text)
+                  print("patched config.py — syntax OK")
+              except SyntaxError as e:
+                  print("FATAL: config.py still has syntax error:", e)
+                  raise SystemExit(1)
+
+          init = Path("app/src/main/python/app/__init__.py")
+          if init.is_file():
+              it = init.read_text(encoding="utf-8", errors="replace")
+              # Soft-fail the TTT mkdir so import does not crash without storage permission
+              if "_DATA.mkdir" in it and "except" not in it.split("_DATA.mkdir")[1][:80]:
+                  it = it.replace(
+                      "_DATA.mkdir(parents=True, exist_ok=True)",
+                      "try:\n    _DATA.mkdir(parents=True, exist_ok=True)\nexcept OSError:\n    pass",
+                  )
+                  init.write_text(it, encoding="utf-8")
+                  print("patched app/__init__.py soft mkdir")
+
           st = Path("app/src/main/python/app/web/static")
           print("static", st.is_dir(), "nfiles", len(list(st.rglob('*'))) if st.is_dir() else 0)
           print("app.py", Path("app/src/main/python/app/web/app.py").is_file())
@@ -254,15 +287,15 @@ jobs:
         if: success()
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.5.0-android
-          name: Titan PRO GOV v2.5.0 TABDEAL LIVE FULL APK
+          tag_name: v2.5.0-android-fix1
+          name: Titan PRO GOV v2.5.0 TABDEAL LIVE FULL APK (fix1)
           body: |
-            TITAN PRO GOV v2.5.0 TABDEAL LIVE — APK کامل
-            - سورس کامل ماژولار داخل APK (Chaquopy + Flask + numpy/pandas)
-            - آیکون نئونی درخشان جدید (T فیروزه‌ای)
-            - UI مدرن + همه تب‌ها و نمودارها
-            - داده در Internal Storage/ZZZ
+            TITAN PRO GOV v2.5.0 TABDEAL LIVE — APK کامل (رفع باگ استارت سرور)
+            - پچ config.py اصلاح شد (SyntaxError قبلی باعث ERR_CONNECTION_REFUSED بود)
+            - داده در Internal Storage/TTT
+            - آیکون نئونی + Chaquopy + Flask
             نصب: Uninstall قبلی، نصب این APK، مجوز All files، ۱–۲ دقیقه صبر.
+            لاگ: /storage/emulated/0/TTT/titan_boot.log
           files: dist/Titan-PRO-GOV-v2.5-TABDEAL-FULL.apk
           make_latest: true
         env:
