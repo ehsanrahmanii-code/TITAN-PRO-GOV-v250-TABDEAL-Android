@@ -77,7 +77,7 @@ public class MainActivity extends AppCompatActivity {
             }
         });
         webView.addJavascriptInterface(new NotifyBridge(), "TitanNative");
-        showBootHtml("در حال روشن شدن موتور TITAN PRO GOV v2.5 TABDEAL…\n۳۰–۹۰ ثانیه صبر کنید.\nمجوز All files را بدهید تا پوشه ZZZ ساخته شود.");
+        showBootHtml("در حال روشن شدن موتور TITAN PRO GOV v2.5 TABDEAL…\n۳۰–۹۰ ثانیه صبر کنید.\nمجوز All files را بدهید تا پوشه TTT ساخته شود.");
         startPythonServer();
         startLoadLoop();
     }
@@ -225,7 +225,7 @@ public class MainActivity extends AppCompatActivity {
         } else {
             loadLoopRunning = false;
             if (!pageOk) {
-                showBootHtml("سرور پاسخ نداد.\n1) Force Stop برنامه\n2) دوباره باز کنید\n3) مجوز All files را چک کنید\n\nلاگ: /storage/emulated/0/ZZZ/titan_boot.log");
+                showBootHtml("سرور پاسخ نداد.\n1) Force Stop برنامه\n2) دوباره باز کنید\n3) مجوز All files را چک کنید\n\nلاگ: /storage/emulated/0/TTT/titan_boot.log");
             }
         }
     }
