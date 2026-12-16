@@ -38,17 +38,17 @@ def _port_alive(host: str = "127.0.0.1", port: int = 8080, timeout: float = 0.6)
 
 
 def _prepare_home() -> Path:
-    """Prefer user-visible Internal Storage/ZZZ; fall back to app-private."""
+    """Prefer user-visible Internal Storage/TTT (this build); fall back to app-private."""
     candidates = [
-        Path("/storage/emulated/0/ZZZ"),
-        Path("/sdcard/ZZZ"),
-        Path("/storage/self/primary/ZZZ"),
-        Path("/data/data/org.titanpro.gov.v250/files/ZZZ"),
+        Path("/storage/emulated/0/TTT"),
+        Path("/sdcard/TTT"),
+        Path("/storage/self/primary/TTT"),
+        Path("/data/data/org.titanpro.gov.v250/files/TTT"),
     ]
     for key in ("HOME", "ANDROID_PRIVATE", "TMPDIR"):
         v = (os.environ.get(key) or "").strip()
         if v:
-            candidates.append(Path(v) / "ZZZ")
+            candidates.append(Path(v) / "TTT")
     for c in candidates:
         try:
             c.mkdir(parents=True, exist_ok=True)
@@ -68,7 +68,7 @@ def _prepare_home() -> Path:
         except Exception as exc:
             _log(f"home_fail {c}: {exc}")
             continue
-    c = Path("/data/data/org.titanpro.gov.v250/cache/ZZZ")
+    c = Path("/data/data/org.titanpro.gov.v250/cache/TTT")
     c.mkdir(parents=True, exist_ok=True)
     os.environ["TITAN_DATA"] = str(c)
     os.environ["TITAN_SECRET"] = str(Path("/data/data/org.titanpro.gov.v250/files/secret"))
